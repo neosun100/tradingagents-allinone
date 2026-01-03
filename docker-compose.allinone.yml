@@ -1,0 +1,106 @@
+# TradingAgents-CN All-in-One Docker Compose
+# 包含完整的服务栈：应用 + MongoDB + Redis
+
+version: '3.8'
+
+services:
+  # All-in-One 应用服务
+  tradingagents:
+    build:
+      context: .
+      dockerfile: Dockerfile.allinone
+    image: tradingagents-allinone:latest
+    container_name: tradingagents-allinone
+    ports:
+      - "0.0.0.0:${PORT:-8088}:8088"
+    volumes:
+      - ./logs:/app/logs
+      - ./data:/app/data
+      - ./config:/app/config
+      - /tmp/tradingagents:/tmp/tradingagents
+    env_file:
+      - .env.allinone
+    environment:
+      TZ: Asia/Shanghai
+      DOCKER_CONTAINER: "true"
+      # MongoDB 配置
+      MONGODB_HOST: mongodb
+      MONGODB_PORT: "27017"
+      MONGODB_DATABASE: tradingagents
+      MONGODB_USERNAME: admin
+      MONGODB_PASSWORD: tradingagents123
+      # Redis 配置
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: tradingagents123
+      # JWT 配置
+      JWT_SECRET: tradingagents-allinone-jwt-secret-key-2024
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - tradingagents-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8088/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    restart: unless-stopped
+
+  # MongoDB 数据库
+  mongodb:
+    image: mongo:4.4
+    container_name: tradingagents-mongodb
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: tradingagents123
+      MONGO_INITDB_DATABASE: tradingagents
+      TZ: Asia/Shanghai
+    volumes:
+      - mongodb_data:/data/db
+      - ./scripts/mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
+    networks:
+      - tradingagents-net
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongo localhost:27017/test --quiet
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    restart: unless-stopped
+
+  # Redis 缓存
+  redis:
+    image: redis:7-alpine
+    container_name: tradingagents-redis
+    ports:
+      - "6379:6379"
+    environment:
+      TZ: Asia/Shanghai
+    command: redis-server --appendonly yes --requirepass tradingagents123
+    volumes:
+      - redis_data:/data
+    networks:
+      - tradingagents-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "tradingagents123", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  mongodb_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  tradingagents-net:
+    driver: bridge
